@@ -11,6 +11,7 @@
 #include "decompress.h"
 #include "easy_chat.h"
 #include "event_data.h"
+#include "item.h"
 #include "evolution_scene.h"
 #include "field_effect.h"
 #include "field_player_avatar.h"
@@ -64,6 +65,7 @@
 #include "constants/items.h"
 #include "constants/maps.h"
 #include "constants/moves.h"
+#include "constants/items.h"
 #include "constants/pokemon.h"
 #include "constants/quest_log.h"
 #include "constants/songs.h"
@@ -128,7 +130,7 @@ struct PartyMenuInternal
     u32 spriteIdCancelPokeball:7;
     u32 messageId:14;
     u8 windowId[3];
-    u8 actions[8];
+    u8 actions[24];
     u8 numActions;
     u16 palBuffer[BG_PLTT_SIZE / sizeof(u16)];
     s16 data[16];
@@ -165,6 +167,21 @@ static void CursorCB_Register(u8 taskId);
 static void CursorCB_Trade1(u8 taskId);
 static void CursorCB_Trade2(u8 taskId);
 static void CursorCB_FieldMove(u8 taskId);
+void TeachMoveRelearnerMove(void);
+void TeachEggMoveTutorMove(void);
+void TeachPartyMenuMoveTutor(void);
+void StartStatEditor(void);
+
+static void CursorCB_MoveRelearner(u8 taskId);
+static void CursorCB_EggMoveTutor(u8 taskId);
+static void CursorCB_MoveTutor(u8 taskId);
+static void CursorCB_StatEditor(u8 taskId);
+
+static void CB2_StartMoveRelearner(void);
+static void CB2_StartEggMoveTutor(void);
+static void CB2_StartMoveTutor(void);
+static void CB2_StartStatEditor(void);
+
 static bool8 SetUpFieldMove_Fly(void);
 static bool8 SetUpFieldMove_Waterfall(void);
 static bool8 SetUpFieldMove_Surf(void);
@@ -416,7 +433,7 @@ ALIGNED(4) EWRAM_DATA u8 gBattlePartyCurrentOrder[PARTY_SIZE / 2] = {0}; // bits
 
 COMMON_DATA void (*gItemUseCB)(u8, TaskFunc) = NULL;
 
-#include "data/pokemon/tutor_learnsets.h"
+#include "data/pokemon/tutor_moves.h"
 #include "data/party_menu.h"
 
 void InitPartyMenu(u8 menuType, u8 layout, u8 partyAction, bool8 keepCursorPos, u8 messageId, TaskFunc task, MainCallback callback)
@@ -1198,8 +1215,10 @@ static void HandleChooseMonSelection(u8 taskId, s8 *slotPtr)
         case PARTY_ACTION_CHOOSE_AND_CLOSE:
             PlaySE(SE_SELECT);
             gSpecialVar_0x8004 = *slotPtr;
+
             if (gPartyMenu.menuType == PARTY_MENU_TYPE_MOVE_RELEARNER)
                 gSpecialVar_0x8005 = GetNumberOfRelearnableMoves(&gPlayerParty[*slotPtr]);
+
             Task_ClosePartyMenu(taskId);
             break;
         case PARTY_ACTION_MINIGAME:
@@ -1889,6 +1908,20 @@ static u8 CanMonLearnTMTutor(struct Pokemon *mon, u16 item, u8 tutor)
         return CAN_LEARN_MOVE;
 }
 
+u8 GetTutorMovesForMon(struct Pokemon *mon, u16 *moves)
+{
+    u8 tutor;
+    u8 count = 0;
+
+    for (tutor = 0; tutor < TUTOR_MOVE_COUNT + 3; tutor++)
+    {
+        if (CanMonLearnTMTutor(mon, 0, tutor) == CAN_LEARN_MOVE)
+            moves[count++] = GetTutorMove(tutor);
+    }
+
+    return count;
+}
+
 static u16 GetTutorMove(u8 tutor)
 {
     switch (tutor)
@@ -1909,25 +1942,22 @@ static bool8 CanLearnTutorMove(u16 species, u8 tutor)
     switch (tutor)
     {
     case TUTOR_MOVE_FRENZY_PLANT:
-        if (species == SPECIES_VENUSAUR)
-            return TRUE;
-        else
-            return FALSE;
+        return species == SPECIES_VENUSAUR
+            || species == SPECIES_MEGANIUM
+            || species == SPECIES_SCEPTILE;
+
     case TUTOR_MOVE_BLAST_BURN:
-        if (species == SPECIES_CHARIZARD)
-            return TRUE;
-        else
-            return FALSE;
+        return species == SPECIES_CHARIZARD
+            || species == SPECIES_TYPHLOSION
+            || species == SPECIES_BLAZIKEN;
+
     case TUTOR_MOVE_HYDRO_CANNON:
-        if (species == SPECIES_BLASTOISE)
-            return TRUE;
-        else
-            return FALSE;
+        return species == SPECIES_BLASTOISE
+            || species == SPECIES_FERALIGATR
+            || species == SPECIES_SWAMPERT;
+
     default:
-        if (sTutorLearnsets[species] & (1 << tutor))
-            return TRUE;
-        else
-            return FALSE;
+        return CanSpeciesLearnTutorMove(species, tutor);
     }
 }
 
@@ -2960,30 +2990,66 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
     }
 }
 
+
 static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
 {
     u8 i, j;
 
-    sPartyMenuInternal->numActions = 0;
-    AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SUMMARY);
-    // Add field moves to action list
-    for (i = 0; i < MAX_MON_MOVES; ++i)
+    static const u16 sHmItems[] =
     {
-        for (j = 0; sFieldMoves[j] != FIELD_MOVE_END; ++j)
+        ITEM_HM05_FLASH,
+        ITEM_HM01_CUT,
+        ITEM_HM02_FLY,
+        ITEM_HM04_STRENGTH,
+        ITEM_HM03_SURF,
+        ITEM_HM06_ROCK_SMASH,
+        ITEM_HM07_WATERFALL
+    };
+
+    sPartyMenuInternal->numActions = 0;
+
+    AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SUMMARY);
+
+    if (!GetMonData(&mons[slotId], MON_DATA_IS_EGG))
+    {
+        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_MOVE_RELEARNER);
+        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_EGG_MOVE_TUTOR);
+        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_MOVE_TUTOR);
+        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_STAT_EDITOR);
+    }
+
+    // Add HM actions when the player owns the corresponding HM item.
+    // Other field moves still require the selected Pokemon to know them.
+    for (j = 0; sFieldMoves[j] != FIELD_MOVE_END; ++j)
+    {
+        if (j <= FIELD_MOVE_WATERFALL)
         {
-            if (GetMonData(&mons[slotId], i + MON_DATA_MOVE1) == sFieldMoves[j])
+            if (CheckBagHasItem(sHmItems[j], 1))
             {
                 AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, j + CURSOR_OPTION_FIELD_MOVES);
-                break;
+            }
+        }
+        else
+        {
+            for (i = 0; i < MAX_MON_MOVES; ++i)
+            {
+                if (GetMonData(&mons[slotId], i + MON_DATA_MOVE1) == sFieldMoves[j])
+                {
+                    AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, j + CURSOR_OPTION_FIELD_MOVES);
+                    break;
+                }
             }
         }
     }
+
     if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
         AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_SWITCH);
+
     if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
         AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_MAIL);
     else
         AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_ITEM);
+
     AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CURSOR_OPTION_CANCEL1);
 }
 
@@ -3097,6 +3163,62 @@ static void CursorCB_Summary(u8 taskId)
     PlaySE(SE_SELECT);
     sPartyMenuInternal->exitCallback = CB2_ShowPokemonSummaryScreen;
     Task_ClosePartyMenu(taskId);
+}
+
+static void CursorCB_MoveRelearner(u8 taskId)
+{
+    PlaySE(SE_SELECT);
+    gSpecialVar_0x8004 = gPartyMenu.slotId;
+    sPartyMenuInternal->exitCallback = CB2_StartMoveRelearner;
+    Task_ClosePartyMenu(taskId);
+}
+
+static void CursorCB_EggMoveTutor(u8 taskId)
+{
+    PlaySE(SE_SELECT);
+    gSpecialVar_0x8004 = gPartyMenu.slotId;
+    sPartyMenuInternal->exitCallback = CB2_StartEggMoveTutor;
+    Task_ClosePartyMenu(taskId);
+}
+
+static void CB2_StartMoveRelearner(void)
+{
+    TeachMoveRelearnerMove();
+    SetMainCallback2(CB2_OverworldBasic);
+}
+
+static void CB2_StartEggMoveTutor(void)
+{
+    TeachEggMoveTutorMove();
+    SetMainCallback2(CB2_OverworldBasic);
+}
+
+static void CursorCB_MoveTutor(u8 taskId)
+{
+    PlaySE(SE_SELECT);
+    gSpecialVar_0x8004 = gPartyMenu.slotId;
+    sPartyMenuInternal->exitCallback = CB2_StartMoveTutor;
+    Task_ClosePartyMenu(taskId);
+}
+
+static void CB2_StartMoveTutor(void)
+{
+    TeachPartyMenuMoveTutor();
+    SetMainCallback2(CB2_OverworldBasic);
+}
+
+static void CursorCB_StatEditor(u8 taskId)
+{
+    PlaySE(SE_SELECT);
+    gSpecialVar_0x8004 = gPartyMenu.slotId;
+    sPartyMenuInternal->exitCallback = CB2_StartStatEditor;
+    Task_ClosePartyMenu(taskId);
+}
+
+static void CB2_StartStatEditor(void)
+{
+    StartStatEditor();
+    SetMainCallback2(CB2_OverworldBasic);
 }
 
 static void CB2_ShowPokemonSummaryScreen(void)
@@ -4098,6 +4220,12 @@ static void DisplayCantUseSurfMessage(void)
 
 static bool8 SetUpFieldMove_Fly(void)
 {
+    if (CheckBagHasItem(ITEM_HM02_FLY, 1) != TRUE)
+        return FALSE;
+
+    if (FlagGet(FLAG_BADGE03_GET) != TRUE)
+        return FALSE;
+
     if (Overworld_MapTypeAllowsTeleportAndFly(gMapHeader.mapType) == TRUE)
         return TRUE;
     else
@@ -4285,8 +4413,6 @@ static void CB2_UseItem(void)
     {
         GiveMoveToMon(&gPlayerParty[gPartyMenu.slotId], ItemIdToBattleMoveId(gSpecialVar_ItemId));
         AdjustFriendship(&gPlayerParty[gPartyMenu.slotId], FRIENDSHIP_EVENT_LEARN_TMHM);
-        if (gSpecialVar_ItemId < ITEM_HM01)
-            RemoveBagItem(gSpecialVar_ItemId, 1);
         SetMainCallback2(gPartyMenu.exitCallback);
     }
     else
@@ -4300,13 +4426,11 @@ static void CB2_UseTMHMAfterForgettingMove(void)
         struct Pokemon *mon = &gPlayerParty[gPartyMenu.slotId];
         u8 moveIdx = GetMoveSlotToReplace();
         u16 move = GetMonData(mon, moveIdx + MON_DATA_MOVE1);
-        
+
         RemoveMonPPBonus(mon, moveIdx);
         SetMonMoveSlot(mon, ItemIdToBattleMoveId(gSpecialVar_ItemId), moveIdx);
         AdjustFriendship(mon, FRIENDSHIP_EVENT_LEARN_TMHM);
         ItemUse_SetQuestLogEvent(QL_EVENT_USED_ITEM, mon, gSpecialVar_ItemId, move);
-        if (gSpecialVar_ItemId < ITEM_HM01)
-            RemoveBagItem(gSpecialVar_ItemId, 1);
         SetMainCallback2(gPartyMenu.exitCallback);
     }
     else

@@ -12,6 +12,7 @@
 #include "event_data.h"
 #include "text_window.h"
 #include "pokemon_summary_screen.h"
+#include "party_menu.h"
 #include "graphics.h"
 #include "strings.h"
 #include "constants/songs.h"
@@ -135,9 +136,9 @@ struct LearnMoveGfxResources
     u8 unk_1C;
     u8 unk_1D;
     u8 unk_1E;
-    struct ListMenuItem listMenuItems[25];
-    u16 learnableMoves[25];
-    u8 listMenuStrbufs[25][13];
+    struct ListMenuItem listMenuItems[81];
+    u16 learnableMoves[81];
+    u8 listMenuStrbufs[81][13];
     bool8 scheduleMoveInfoUpdate;
     u8 selectedPartyMember;
     u8 selectedMoveSlot;
@@ -151,6 +152,12 @@ struct LearnMoveGfxResources
 };
 
 static EWRAM_DATA struct LearnMoveGfxResources * sMoveRelearner = NULL;
+
+#define MOVE_LEARN_MODE_RELEARNER  0
+#define MOVE_LEARN_MODE_EGG        1
+#define MOVE_LEARN_MODE_TUTOR      2
+
+static EWRAM_DATA u8 sMoveLearnMode = MOVE_LEARN_MODE_RELEARNER;
 
 static void Task_InitMoveRelearnerMenu(u8 taskId);
 static void CB2_MoveRelearner_Init(void);
@@ -169,6 +176,13 @@ static void PrintMoveInfoHandleCancel_CopyToVram(void);
 static void MoveRelearnerMenu_MoveCursorFunc(s32 itemIndex, bool8 onInit, struct ListMenu *list);
 static s8 YesNoMenuProcessInput(void);
 static void PrintTextOnWindow(u8 windowId, const u8 *str, u8 x, u8 y, s32 speed, s32 colorIdx);
+
+static void VBlankCB_MoveRelearner(void)
+{
+    LoadOam();
+    ProcessSpriteCopyRequests();
+    TransferPlttBuffer();
+}
 
 static const u16 sLearnMoveInterfaceSpritesPalette[] = INCBIN_U16("graphics/learn_move/interface_sprites.gbapal");
 static const u16 sLearnMoveInterfaceSpritesTiles[] = INCBIN_U16("graphics/learn_move/interface_sprites.4bpp");
@@ -357,15 +371,25 @@ static const struct ListMenuTemplate sMoveRelearnerListMenuTemplate = {
     .cursorKind = 0,
 };
 
-static void VBlankCB_MoveRelearner(void)
-{
-    LoadOam();
-    ProcessSpriteCopyRequests();
-    TransferPlttBuffer();
-}
-
 void TeachMoveRelearnerMove(void)
 {
+    sMoveLearnMode = MOVE_LEARN_MODE_RELEARNER;
+    LockPlayerFieldControls();
+    CreateTask(Task_InitMoveRelearnerMenu, 10);
+    BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+}
+
+void TeachEggMoveTutorMove(void)
+{
+    sMoveLearnMode = MOVE_LEARN_MODE_EGG;
+    LockPlayerFieldControls();
+    CreateTask(Task_InitMoveRelearnerMenu, 10);
+    BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+}
+
+void TeachPartyMenuMoveTutor(void)
+{
+    sMoveLearnMode = MOVE_LEARN_MODE_TUTOR;
     LockPlayerFieldControls();
     CreateTask(Task_InitMoveRelearnerMenu, 10);
     BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
@@ -707,7 +731,7 @@ static void InitMoveRelearnerStateVariables(void)
     sMoveRelearner->unk_1D = 0;
     sMoveRelearner->unk_1E = 0;
     sMoveRelearner->scheduleMoveInfoUpdate = FALSE;
-    for (i = 0; i < 20; i++)
+    for (i = 0; i < 81; i++)
         sMoveRelearner->learnableMoves[i] = MOVE_NONE;
 }
 
@@ -752,8 +776,14 @@ static void MoveRelearnerInitListMenuBuffersEtc(void)
     s32 count;
     u8 nickname[11];
 
-    sMoveRelearner->numLearnableMoves = GetMoveRelearnerMoves(&gPlayerParty[sMoveRelearner->selectedPartyMember], sMoveRelearner->learnableMoves);
-    count = GetMoveRelearnerMoves(&gPlayerParty[sMoveRelearner->selectedPartyMember], sMoveRelearner->learnableMoves);
+    if (sMoveLearnMode == MOVE_LEARN_MODE_EGG)
+        count = GetEggMovesForTutor(&gPlayerParty[sMoveRelearner->selectedPartyMember], sMoveRelearner->learnableMoves);
+    else if (sMoveLearnMode == MOVE_LEARN_MODE_TUTOR)
+        count = GetTutorMovesForMon(&gPlayerParty[sMoveRelearner->selectedPartyMember], sMoveRelearner->learnableMoves);
+    else
+        count = GetMoveRelearnerMoves(&gPlayerParty[sMoveRelearner->selectedPartyMember], sMoveRelearner->learnableMoves);
+
+    sMoveRelearner->numLearnableMoves = count;
     for (i = 0; i < sMoveRelearner->numLearnableMoves; i++)
         StringCopy(sMoveRelearner->listMenuStrbufs[i], gMoveNames[sMoveRelearner->learnableMoves[i]]);
     GetMonData(&gPlayerParty[sMoveRelearner->selectedPartyMember], MON_DATA_NICKNAME, nickname);

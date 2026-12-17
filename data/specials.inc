@@ -228,11 +228,13 @@ gSpecials::
 	def_special NullFieldSpecial  @ Lottery Corner specials
 	def_special NullFieldSpecial
 	def_special ChooseMonForMoveRelearner
+	def_special ChooseMonForEggMoveTutor
 	def_special SelectMoveDeleterMove
 	def_special MoveDeleterForgetMove
 	def_special BufferMoveDeleterNicknameAndMove
 	def_special GetNumMovesSelectedMonHas
 	def_special TeachMoveRelearnerMove
+	def_special TeachEggMoveTutorMove
 	def_special NullFieldSpecial  @ Hoenn Cycling Road specials
 	def_special NullFieldSpecial
 	def_special GetPlayerAvatarBike

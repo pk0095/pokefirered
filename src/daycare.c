@@ -885,6 +885,45 @@ static u8 GetEggMoves(struct Pokemon *pokemon, u16 *eggMoves)
     return numEggMoves;
 }
 
+u8 GetEggMovesForTutor(struct Pokemon *pokemon, u16 *eggMoves)
+{
+    u16 availableEggMoves[EGG_MOVES_ARRAY_COUNT];
+    u16 species;
+    u16 learnedMove;
+    u8 numEggMoves;
+    u8 numAvailableMoves = 0;
+    u8 i, j;
+    bool8 alreadyKnowsMove;
+
+    species = GetMonData(pokemon, MON_DATA_SPECIES_OR_EGG, NULL);
+
+    if (species == SPECIES_EGG)
+        return 0;
+
+    numEggMoves = GetEggMoves(pokemon, availableEggMoves);
+
+    for (i = 0; i < numEggMoves; i++)
+    {
+        alreadyKnowsMove = FALSE;
+
+        for (j = 0; j < MAX_MON_MOVES; j++)
+        {
+            learnedMove = GetMonData(pokemon, MON_DATA_MOVE1 + j, NULL);
+
+            if (learnedMove == availableEggMoves[i])
+            {
+                alreadyKnowsMove = TRUE;
+                break;
+            }
+        }
+
+        if (!alreadyKnowsMove)
+            eggMoves[numAvailableMoves++] = availableEggMoves[i];
+    }
+
+    return numAvailableMoves;
+}
+
 static void BuildEggMoveset(struct Pokemon *egg, struct BoxPokemon *father, struct BoxPokemon *mother)
 {
     u16 numSharedParentMoves;

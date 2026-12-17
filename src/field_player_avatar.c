@@ -2,6 +2,7 @@
 #include "gflib.h"
 #include "bike.h"
 #include "event_data.h"
+#include "item.h"
 #include "event_object_movement.h"
 #include "fieldmap.h"
 #include "field_camera.h"
@@ -25,6 +26,7 @@
 #include "constants/songs.h"
 #include "constants/metatile_behaviors.h"
 #include "constants/moves.h"
+#include "constants/items.h"
 #include "constants/trainer_types.h"
 
 static EWRAM_DATA struct ObjectEvent * sPlayerObjectPtr = NULL;
@@ -1183,19 +1185,16 @@ u8 GetPlayerAvatarGenderByGraphicsId(u8 gfxId)
 
 bool8 PartyHasMonWithSurf(void)
 {
-    u8 i;
+    if (TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING))
+        return FALSE;
 
-    if (!TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING))
-    {
-        for (i = 0; i < PARTY_SIZE; i++)
-        {
-            if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) == SPECIES_NONE)
-                break;
-            if (MonKnowsMove(&gPlayerParty[i], MOVE_SURF))
-                return TRUE;
-        }
-    }
-    return FALSE;
+    if (CheckBagHasItem(ITEM_HM03_SURF, 1) != TRUE)
+        return FALSE;
+
+    if (FlagGet(FLAG_BADGE05_GET) != TRUE)
+        return FALSE;
+
+    return TRUE;
 }
 
 bool8 IsPlayerSurfingNorth(void)

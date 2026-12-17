@@ -1049,6 +1049,10 @@ enum
     CURSOR_OPTION_REGISTER,
     CURSOR_OPTION_TRADE1,
     CURSOR_OPTION_TRADE2,
+    CURSOR_OPTION_MOVE_RELEARNER,
+    CURSOR_OPTION_EGG_MOVE_TUTOR,
+    CURSOR_OPTION_MOVE_TUTOR,
+    CURSOR_OPTION_STAT_EDITOR,
     CURSOR_OPTION_FIELD_MOVES,
 };
 
@@ -1076,6 +1080,10 @@ static struct
     [CURSOR_OPTION_REGISTER]                             = {gText_Register,               CursorCB_Register },
     [CURSOR_OPTION_TRADE1]                               = {gText_Trade4,                 CursorCB_Trade1   },
     [CURSOR_OPTION_TRADE2]                               = {gText_Trade4,                 CursorCB_Trade2   },
+    [CURSOR_OPTION_MOVE_RELEARNER]                       = {gText_MoveRelearner,          CursorCB_MoveRelearner},
+    [CURSOR_OPTION_EGG_MOVE_TUTOR]                       = {gText_EggMoveTutor,           CursorCB_EggMoveTutor},
+    [CURSOR_OPTION_MOVE_TUTOR]                           = {gText_MoveTutor,              CursorCB_MoveTutor},
+    [CURSOR_OPTION_STAT_EDITOR]                          = {gText_StatEditor,             CursorCB_StatEditor},
     [CURSOR_OPTION_FIELD_MOVES + FIELD_MOVE_FLASH]       = {gMoveNames[MOVE_FLASH],       CursorCB_FieldMove},
     [CURSOR_OPTION_FIELD_MOVES + FIELD_MOVE_CUT]         = {gMoveNames[MOVE_CUT],         CursorCB_FieldMove},
     [CURSOR_OPTION_FIELD_MOVES + FIELD_MOVE_FLY]         = {gMoveNames[MOVE_FLY],         CursorCB_FieldMove},

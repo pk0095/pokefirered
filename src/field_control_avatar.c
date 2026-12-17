@@ -739,6 +739,7 @@ void RestartWildEncounterImmunitySteps(void)
 
 static bool8 CheckStandardWildEncounter(u32 metatileAttributes)
 {
+
     return TryStandardWildEncounter(metatileAttributes);
 }
 

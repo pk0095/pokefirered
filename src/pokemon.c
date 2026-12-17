@@ -1387,6 +1387,7 @@ static const s8 sNatureStatTable[NUM_NATURES][NUM_NATURE_STATS] =
 };
 
 #include "data/pokemon/tmhm_learnsets.h"
+#include "data/pokemon/tutor_learnsets.h"
 #include "data/pokemon/trainer_class_lookups.h"
 #include "data/pokemon/cry_ids.h"
 #include "data/pokemon/experience_tables.h"
@@ -1394,6 +1395,14 @@ static const s8 sNatureStatTable[NUM_NATURES][NUM_NATURE_STATS] =
 #include "data/pokemon/level_up_learnsets.h"
 #include "data/pokemon/evolution.h"
 #include "data/pokemon/level_up_learnset_pointers.h"
+
+bool8 CanSpeciesLearnTutorMove(u16 species, u8 tutor)
+{
+    if (species > SPECIES_UNOWN_QMARK || tutor >= TUTOR_MOVE_COUNT)
+        return FALSE;
+
+    return (sTutorLearnsets[species][tutor / 32] & (1u << (tutor % 32))) != 0;
+}
 
 static const s8 sPokeblockFlavorCompatibilityTable[NUM_NATURES * FLAVOR_COUNT] =
 {
@@ -5021,6 +5030,75 @@ static u8 GetNatureFromPersonality(u32 personality)
 {
     return personality % NUM_NATURES;
 }
+
+
+bool8 SetMonNature(struct Pokemon *mon, u8 nature)
+{
+    u32 oldPersonality;
+    u32 newPersonality;
+    u32 otId;
+    u16 species;
+    u8 gender;
+    bool8 isShiny;
+    u8 i;
+    union PokemonSubstruct substructs[4];
+
+    if (nature >= NUM_NATURES)
+        return FALSE;
+
+    oldPersonality = GetMonData(mon, MON_DATA_PERSONALITY, NULL);
+
+    if (GetNature(mon) == nature)
+        return TRUE;
+
+    species = GetMonData(mon, MON_DATA_SPECIES, NULL);
+    otId = GetMonData(mon, MON_DATA_OT_ID, NULL);
+    gender = GetGenderFromSpeciesAndPersonality(species, oldPersonality);
+    isShiny = IsShinyOtIdPersonality(otId, oldPersonality);
+
+    if (species == SPECIES_UNOWN)
+    {
+        u8 oldLetter = GET_UNOWN_LETTER(oldPersonality);
+
+        do
+        {
+            newPersonality = Random32();
+        }
+        while (GetNatureFromPersonality(newPersonality) != nature
+            || GetGenderFromSpeciesAndPersonality(species, newPersonality) != gender
+            || IsShinyOtIdPersonality(otId, newPersonality) != isShiny
+            || GET_UNOWN_LETTER(newPersonality) != oldLetter);
+
+        goto personalityFound;
+    }
+
+    do
+    {
+        newPersonality = Random32();
+    }
+    while (GetNatureFromPersonality(newPersonality) != nature
+        || GetGenderFromSpeciesAndPersonality(species, newPersonality) != gender
+        || IsShinyOtIdPersonality(otId, newPersonality) != isShiny);
+
+personalityFound:
+    // Decrypt using the original personality.
+    DecryptBoxMon(&mon->box);
+
+    // Save all four substructures in their logical order.
+    for (i = 0; i < 4; i++)
+        substructs[i] = *GetSubstruct(&mon->box, oldPersonality, i);
+
+    // Reinsert them using the new personality's substructure order.
+    for (i = 0; i < 4; i++)
+        *GetSubstruct(&mon->box, newPersonality, i) = substructs[i];
+
+    // Update personality and encrypt using the new personality.
+    mon->box.personality = newPersonality;
+    EncryptBoxMon(&mon->box);
+
+    return TRUE;
+}
+
 
 u16 GetEvolutionTargetSpecies(struct Pokemon *mon, u8 type, u16 evolutionItem)
 {

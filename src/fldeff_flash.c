@@ -1,6 +1,7 @@
 #include "global.h"
 #include "gflib.h"
 #include "event_data.h"
+#include "item.h"
 #include "event_scripts.h"
 #include "fldeff.h"
 #include "field_effect.h"
@@ -10,6 +11,7 @@
 #include "script.h"
 #include "constants/songs.h"
 #include "constants/map_types.h"
+#include "constants/items.h"
 
 struct FlashStruct
 {
@@ -167,6 +169,12 @@ bool8 SetUpFieldMove_Flash(void)
         return FALSE;
 
     if (FlagGet(FLAG_SYS_FLASH_ACTIVE))
+        return FALSE;
+
+    if (CheckBagHasItem(ITEM_HM05_FLASH, 1) != TRUE)
+        return FALSE;
+
+    if (FlagGet(FLAG_BADGE01_GET) != TRUE)
         return FALSE;
 
     gFieldCallback2 = FieldCallback_PrepareFadeInFromMenu;
